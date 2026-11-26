@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.unh.fitnesstracker.data.model.BodyWeightEntry
+import com.unh.fitnesstracker.data.model.DailyStats
 import com.unh.fitnesstracker.data.model.Goal
 import com.unh.fitnesstracker.data.model.GoalStatus
 import com.unh.fitnesstracker.data.model.GoalType
@@ -14,6 +15,7 @@ import com.unh.fitnesstracker.data.model.UnitSystem
 import com.unh.fitnesstracker.data.model.Units
 import com.unh.fitnesstracker.data.model.Workout
 import com.unh.fitnesstracker.data.repository.GoalRepository
+import com.unh.fitnesstracker.data.repository.HealthRepository
 import com.unh.fitnesstracker.data.repository.ProgressRepository
 import com.unh.fitnesstracker.data.repository.UserRepository
 import com.unh.fitnesstracker.data.repository.WorkoutRepository
@@ -59,6 +61,7 @@ class ProgressViewModel(
     workoutRepository: WorkoutRepository,
     progressRepository: ProgressRepository,
     goalRepository: GoalRepository,
+    healthRepository: HealthRepository,
 ) : ViewModel() {
 
     private val range = MutableStateFlow(ProgressRange.WEEK)
@@ -82,17 +85,28 @@ class ProgressViewModel(
         .catch { e -> Log.w(TAG, "Goals failed", e); emit(emptyList()) }
     private val profileUnits = userRepository.observeProfile(uid)
         .catch { e -> Log.w(TAG, "Profile failed", e); emit(null) }
+    private val daily = healthRepository.observeDaily(uid)
+        .catch { e -> Log.w(TAG, "Daily stats failed", e); emit(emptyList()) }
 
     val uiState: StateFlow<ProgressUiState> = combine(
         combine(range, metric, selected, profileUnits) { r, m, s, p -> Quad(r, m, s, p?.unitSystem ?: UnitSystem.METRIC) },
-        combine(workouts, weights, records, goals) { w, b, rec, g -> Quad(w, b, rec, g) },
+        combine(workouts, weights, records, goals, daily) { w, b, rec, g, d -> Quint(w, b, rec, g, d) },
     ) { rangeMetric, data ->
         val (currentRange, currentMetric, selectedIndex, units) = rangeMetric
-        val (allWorkouts, allWeights, allRecords, allGoals) = data
+        val (allWorkouts, allWeights, allRecords, allGoals, allDaily) = data
         val buckets = buckets(currentRange)
         val inRange = allWorkouts.filter { it.startedAt >= buckets.first().start && it.startedAt < buckets.last().end }
         val points = buckets.map { bucket ->
-            ChartPoint(bucket.label, valueFor(currentMetric, inRange.filter { it.startedAt >= bucket.start && it.startedAt < bucket.end }, allWeights, bucket))
+            ChartPoint(
+                bucket.label,
+                valueFor(
+                    currentMetric,
+                    inRange.filter { it.startedAt >= bucket.start && it.startedAt < bucket.end },
+                    allWeights,
+                    allDaily,
+                    bucket,
+                ),
+            )
         }
         val goalLine = goalLine(currentMetric, currentRange, allGoals)
         ProgressUiState(
@@ -104,9 +118,10 @@ class ProgressViewModel(
             workouts = inRange.size,
             activeMinutes = inRange.sumOf { it.durationMinutes },
             distanceM = inRange.sumOf { it.distanceM },
+            restingHr = allDaily.maxByOrNull { it.recordedAt }?.restingHr?.takeIf { it > 0 },
             records = allRecords,
             goalLine = goalLine,
-            empty = allWorkouts.isEmpty() && allWeights.isEmpty(),
+            empty = allWorkouts.isEmpty() && allWeights.isEmpty() && allDaily.isEmpty(),
             loading = false,
         )
     }
@@ -157,6 +172,7 @@ class ProgressViewModel(
         metric: ProgressMetric,
         workouts: List<Workout>,
         weights: List<BodyWeightEntry>,
+        daily: List<DailyStats>,
         bucket: Bucket,
     ): Double = when (metric) {
         ProgressMetric.WORKOUTS -> workouts.size.toDouble()
@@ -165,8 +181,18 @@ class ProgressViewModel(
         ProgressMetric.DISTANCE -> workouts.sumOf { it.distanceM }
         ProgressMetric.BODY_WEIGHT -> weights.filter { it.recordedAt >= bucket.start && it.recordedAt < bucket.end }
             .maxByOrNull { it.recordedAt }?.weightKg ?: 0.0
-        ProgressMetric.STEPS, ProgressMetric.RESTING_HR -> 0.0
+        ProgressMetric.STEPS -> dailyIn(daily, bucket).sumOf { it.steps }.toDouble()
+        ProgressMetric.RESTING_HR -> dailyIn(daily, bucket).maxByOrNull { it.recordedAt }?.restingHr?.toDouble() ?: 0.0
     }
+
+    private fun dailyIn(daily: List<DailyStats>, bucket: Bucket): List<DailyStats> = daily.filter { stats ->
+        val at = stats.recordedAt.takeIf { it > 0 } ?: dateMillis(stats.date)
+        at >= bucket.start && at < bucket.end
+    }
+
+    private fun dateMillis(date: String): Long = runCatching {
+        LocalDate.parse(date).atStartOfDay(zone).toInstant().toEpochMilli()
+    }.getOrDefault(0)
 
     private fun goalLine(metric: ProgressMetric, range: ProgressRange, goals: List<Goal>): Double? {
         val type = when (metric) {
@@ -190,6 +216,7 @@ class ProgressViewModel(
 
     private data class Bucket(val label: String, val start: Long, val end: Long)
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class Quint<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     private companion object {
         const val TAG = "ProgressViewModel"

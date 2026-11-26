@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -49,7 +50,7 @@ import com.unh.fitnesstracker.ui.navigation.Routes
 
 private val restOptions = listOf(30, 45, 60, 90, 120, 150, 180, 240, 300)
 
-private enum class ProfileDialog { EDIT, UNITS, REST }
+private enum class ProfileDialog { EDIT, UNITS, REST, EXPORT, DELETE }
 
 /** S28 Profile & Settings. */
 @Composable
@@ -63,6 +64,7 @@ fun ProfileScreen(
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
+    val exportUri by viewModel.exportUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var openDialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
@@ -72,6 +74,16 @@ fun ProfileScreen(
             snackbarHostState.showSnackbar(it)
             viewModel.onMessageShown()
         }
+    }
+
+    LaunchedEffect(exportUri) {
+        val uri = exportUri ?: return@LaunchedEffect
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("application/json")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, "Export my data"))
+        viewModel.onExportShared()
     }
 
     MainScreenScaffold(
@@ -152,7 +164,7 @@ fun ProfileScreen(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                 )
             }
-            SettingsRow("Export / delete my data") { viewModel.showMessage("Export and delete arrive in Sprint 11") }
+            SettingsRow("Export / delete my data") { openDialog = ProfileDialog.EXPORT }
 
             // ③ Log out
             OutlinedButton(
@@ -193,6 +205,34 @@ fun ProfileScreen(
                     openDialog = null
                 },
                 onDismiss = { openDialog = null },
+            )
+            ProfileDialog.EXPORT -> AlertDialog(
+                onDismissRequest = { openDialog = null },
+                title = { Text("Your data") },
+                text = {
+                    Text("Export a JSON file of workouts, goals, reminders, and profile, or permanently delete everything including the account.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        openDialog = null
+                        viewModel.exportData(context)
+                    }) { Text("Export JSON") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { openDialog = ProfileDialog.DELETE }) { Text("Delete everything") }
+                },
+            )
+            ProfileDialog.DELETE -> AlertDialog(
+                onDismissRequest = { openDialog = null },
+                title = { Text("Delete account?") },
+                text = { Text("This removes every workout, goal, reminder, and the Firebase account. It cannot be undone.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        openDialog = null
+                        viewModel.deleteAllData(onLogOutClick)
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton(onClick = { openDialog = null }) { Text("Cancel") } },
             )
             null -> Unit
         }

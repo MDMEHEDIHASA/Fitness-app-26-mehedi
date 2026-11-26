@@ -59,6 +59,11 @@ data class Workout(
     val distanceM: Double = 0.0,
     val calories: Int = 0,
     val avgHr: Int? = null,
+    val maxHr: Int? = null,
+    val steps: Int = 0,
+    val avgPaceSecPerKm: Double = 0.0,
+    val route: List<RoutePoint> = emptyList(),
+    val splits: List<Split> = emptyList(),
     val rating: Int? = null,
     val notes: String = "",
     val source: String = "PHONE",
@@ -90,6 +95,10 @@ data class Workout(
         },
     )
 }
+
+data class RoutePoint(val lat: Double = 0.0, val lng: Double = 0.0, val t: Long = 0, val accuracy: Float = 0f)
+
+data class Split(val km: Int = 0, val sec: Long = 0)
 
 data class TemplateExercise(
     val exerciseId: String = "",

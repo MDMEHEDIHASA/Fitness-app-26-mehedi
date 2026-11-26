@@ -137,7 +137,11 @@ fun HomeScreen(
                 MetricCard(
                     label = "Heart rate",
                     value = state.heartRateBpm?.let { "$it bpm" } ?: "-- bpm",
-                    caption = if (state.watchConnected) "Live from watch" else "Needs a watch",
+                    caption = when {
+                        state.watchConnected -> "Live from watch"
+                        state.heartRateBpm != null -> "Health Connect"
+                        else -> "Needs sensors"
+                    },
                     icon = Icons.Filled.Favorite,
                     onClick = onMetricClick,
                     modifier = Modifier.weight(1f),

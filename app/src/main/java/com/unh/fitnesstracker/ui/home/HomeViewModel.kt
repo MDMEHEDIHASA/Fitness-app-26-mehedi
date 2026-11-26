@@ -6,13 +6,18 @@ import androidx.lifecycle.viewModelScope
 import com.unh.fitnesstracker.data.model.GoalPeriod
 import com.unh.fitnesstracker.data.model.GoalStatus
 import com.unh.fitnesstracker.data.model.GoalType
+import com.unh.fitnesstracker.data.model.Reminder
 import com.unh.fitnesstracker.data.model.Workout
 import com.unh.fitnesstracker.data.progress.GoalCompletionTracker
 import com.unh.fitnesstracker.data.progress.GoalProgressCalculator
 import com.unh.fitnesstracker.data.repository.GoalRepository
+import com.unh.fitnesstracker.data.repository.HealthRepository
+import com.unh.fitnesstracker.data.repository.ReminderRepository
 import com.unh.fitnesstracker.data.repository.UserRepository
+import com.unh.fitnesstracker.data.repository.WatchRepository
 import com.unh.fitnesstracker.data.repository.WorkoutRepository
 import com.unh.fitnesstracker.data.session.ActiveWorkoutSession
+import com.unh.fitnesstracker.data.session.OutdoorSession
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -21,14 +26,11 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
-/**
- * Everything S5 shows. A null metric means "no data source yet" and is drawn as "--".
- * Steps and heart rate come from sensors in Sprint 9.
- */
 data class HomeUiState(
     val firstName: String = "",
     val dateText: String = "",
@@ -48,18 +50,20 @@ data class HomeUiState(
     }
 }
 
-/** A planned workout for today, from reminders (Sprint 7). */
-data class TodaysPlan(val name: String, val timeText: String)
+data class TodaysPlan(val name: String, val timeText: String, val templateId: String = "")
 
-/** The running strength session, shown as a Resume card. */
-data class WorkoutInProgress(val name: String, val elapsedSec: Long)
+data class WorkoutInProgress(val name: String, val elapsedSec: Long, val outdoor: Boolean = false)
 
 class HomeViewModel(
     uid: String,
     userRepository: UserRepository,
     workoutRepository: WorkoutRepository,
     goalRepository: GoalRepository,
+    reminderRepository: ReminderRepository,
+    healthRepository: HealthRepository,
+    watchRepository: WatchRepository,
     session: ActiveWorkoutSession,
+    outdoorSession: OutdoorSession,
     completionTracker: GoalCompletionTracker,
 ) : ViewModel() {
 
@@ -85,18 +89,37 @@ class HomeViewModel(
             emit(emptyList())
         }
 
+    private val reminders = reminderRepository.observeReminders(uid)
+        .onStart { emit(emptyList()) }
+        .catch { emit(emptyList()) }
+
     val uiState: StateFlow<HomeUiState> =
         combine(
-            userRepository.observeProfile(uid).catch { e ->
-                Log.w(TAG, "Profile listener failed", e)
-                emit(null)
-            },
-            thisMonth,
-            session.state,
-            goals,
-        ) { profile, workouts, active, allGoals ->
+            combine(
+                userRepository.observeProfile(uid).catch { e ->
+                    Log.w(TAG, "Profile listener failed", e)
+                    emit(null)
+                },
+                thisMonth,
+                session.state,
+                outdoorSession.state,
+            ) { profile, workouts, active, outdoor -> Quad(profile, workouts, active, outdoor) },
+            combine(goals, reminders, healthRepository.snapshot, watchRepository.status) { g, r, h, w -> Quad(g, r, h, w) },
+        ) { left, right ->
+            val (profile, workouts, active, outdoor) = left
+            val (allGoals, allReminders, health, watch) = right
             allGoals.filter { it.status == GoalStatus.ACTIVE }.forEach { goal ->
-                completionTracker.check(uid, goal, GoalProgressCalculator.progress(goal, workouts, profile?.weightKg))
+                completionTracker.check(
+                    uid,
+                    goal,
+                    GoalProgressCalculator.progress(
+                        goal,
+                        workouts,
+                        profile?.weightKg,
+                        steps = health.steps,
+                        restingHr = health.restingHr,
+                    ),
+                )
             }
             val week = workouts.filter { it.startedAt >= weekStart }
             val todays = workouts.filter { it.startedAt >= todayStart }
@@ -106,15 +129,24 @@ class HomeViewModel(
             val stepGoal = allGoals.firstOrNull {
                 it.status == GoalStatus.ACTIVE && it.type == GoalType.STEPS && it.period == GoalPeriod.DAILY
             }?.target?.toInt()
+            val heartRate = watch.heartRateBpm ?: health.heartRateBpm
             HomeUiState(
                 firstName = profile?.firstName.orEmpty(),
                 dateText = today.format(dateFormatter),
+                watchConnected = watch.connected,
+                steps = health.steps,
                 stepGoal = stepGoal ?: HomeUiState.DEFAULT_STEP_GOAL,
+                heartRateBpm = heartRate,
                 activeMinutes = todays.sumOf(Workout::durationMinutes),
                 calories = todays.sumOf(Workout::calories),
+                todaysPlan = todaysPlan(allReminders),
                 workoutsThisWeek = week.size,
                 weeklyWorkoutGoal = weeklyGoal,
-                workoutInProgress = active?.let { WorkoutInProgress(it.name, it.elapsedSec) },
+                workoutInProgress = when {
+                    active != null -> WorkoutInProgress(active.name, active.elapsedSec, outdoor = false)
+                    outdoor != null -> WorkoutInProgress(outdoor.name, outdoor.elapsedSec, outdoor = true)
+                    else -> null
+                },
             )
         }
             .catch { emit(HomeUiState(dateText = today.format(dateFormatter))) }
@@ -123,6 +155,22 @@ class HomeViewModel(
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = HomeUiState(dateText = today.format(dateFormatter)),
             )
+
+    private fun todaysPlan(reminders: List<Reminder>): TodaysPlan? {
+        val iso = today.dayOfWeek.value
+        val match = reminders
+            .filter { it.enabled && iso in it.days }
+            .minByOrNull { it.hour * 60 + it.minute } ?: return null
+        val time = LocalTime.of(match.hour.coerceIn(0, 23), match.minute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern("h:mm a"))
+        return TodaysPlan(
+            name = match.templateName.ifBlank { match.label },
+            timeText = time,
+            templateId = match.templateId,
+        )
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     private companion object {
         const val TAG = "HomeViewModel"

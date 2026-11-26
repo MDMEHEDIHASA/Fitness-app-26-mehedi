@@ -32,6 +32,17 @@ data class BodyWeightEntry(
     val recordedAt: Long = 0,
 )
 
+/** One day of sensor totals at users/{uid}/dailyStats/{yyyy-MM-dd}. */
+data class DailyStats(
+    val id: String = "",
+    val date: String = "",
+    val steps: Int = 0,
+    val restingHr: Int = 0,
+    val activeMinutes: Int = 0,
+    val calories: Int = 0,
+    val recordedAt: Long = 0,
+)
+
 enum class ProgressRange(val label: String) { WEEK("Week"), MONTH("Month"), YEAR("Year") }
 
 enum class ProgressMetric(val label: String) {

@@ -25,7 +25,7 @@ Show how training is going over time, and keep personal bests.
 | Detector | `PersonalRecordDetector.kt` |
 | Data | `ProgressRepository.kt` (`personalRecords`, `bodyWeight`) |
 | Charts | `Charts.kt` (`BarChart` week, `LineChart` month/year, tap to select) |
-| UI | `ProgressScreen.kt`, `RecordsScreen.kt`, `ProgressViewModel.kt` |
+| UI | `ProgressScreen.kt`, `RecordsScreen.kt`, `` |
 | Summary | S16 shows **★ New record!** when a set or volume is a personal best |
 | Profile | Saving a new weight also writes a `bodyWeight` entry; header stats (workouts, streak, distance) are live |
 

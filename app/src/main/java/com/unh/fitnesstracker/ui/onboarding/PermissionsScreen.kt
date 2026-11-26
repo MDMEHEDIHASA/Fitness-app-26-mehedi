@@ -44,7 +44,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.unh.fitnesstracker.data.repository.HealthRepository
 
 private data class PermissionItem(
     val title: String,
@@ -87,6 +90,12 @@ fun PermissionsScreen(onFinished: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { refreshKey++ }
+    val healthAvailable = remember {
+        HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
+    }
+    val healthLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { refreshKey++ }
 
     LifecycleResumeEffect(Unit) {
         refreshKey++
@@ -118,12 +127,23 @@ fun PermissionsScreen(onFinished: () -> Unit) {
                     onAllow = { launcher.launch(item.permissions.toTypedArray()) },
                 )
             }
+            if (healthAvailable) {
+                PermissionRow(
+                    item = PermissionItem(
+                        "Health Connect",
+                        "Historical steps and heart rate",
+                        Icons.Filled.Favorite,
+                        emptyList(),
+                    ),
+                    granted = false,
+                    onAllow = { healthLauncher.launch(HealthRepository.readPermissions) },
+                )
+            }
 
-            // Watch pairing (S26) is built in the Smartwatch sprint.
-            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onFinished, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.Watch, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Pair a smartwatch (coming soon)")
+                Text("Pair a smartwatch from the drawer later")
             }
 
             Spacer(Modifier.height(8.dp))

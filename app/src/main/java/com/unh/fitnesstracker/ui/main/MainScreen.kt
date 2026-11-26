@@ -4,10 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsRun
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -20,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -32,6 +29,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.unh.fitnesstracker.AppContainer
 import com.unh.fitnesstracker.data.model.UnitSystem
+import com.unh.fitnesstracker.data.model.WorkoutType
 import com.unh.fitnesstracker.ui.components.LogOutDialog
 import com.unh.fitnesstracker.ui.goals.GoalsScreen
 import com.unh.fitnesstracker.ui.goals.GoalsViewModel
@@ -39,11 +37,17 @@ import com.unh.fitnesstracker.ui.home.HomeScreen
 import com.unh.fitnesstracker.ui.home.HomeViewModel
 import com.unh.fitnesstracker.ui.navigation.OutdoorType
 import com.unh.fitnesstracker.ui.navigation.Routes
+import com.unh.fitnesstracker.ui.outdoor.OutdoorViewModel
+import com.unh.fitnesstracker.ui.outdoor.OutdoorWorkoutScreen
 import com.unh.fitnesstracker.ui.profile.ProfileScreen
 import com.unh.fitnesstracker.ui.profile.ProfileViewModel
+import com.unh.fitnesstracker.ui.reminders.RemindersScreen
+import com.unh.fitnesstracker.ui.reminders.RemindersViewModel
 import com.unh.fitnesstracker.ui.progress.ProgressScreen
 import com.unh.fitnesstracker.ui.progress.ProgressViewModel
 import com.unh.fitnesstracker.ui.progress.RecordsScreen
+import com.unh.fitnesstracker.ui.watch.SmartwatchScreen
+import com.unh.fitnesstracker.ui.watch.SmartwatchViewModel
 import com.unh.fitnesstracker.ui.workout.ActiveWorkoutScreen
 import com.unh.fitnesstracker.ui.workout.ActiveWorkoutViewModel
 import com.unh.fitnesstracker.ui.workout.AddExerciseScreen
@@ -63,6 +67,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
+    val context = LocalContext.current
     val uid = container.authRepository.currentUser?.uid
     if (uid == null) {
         LaunchedEffect(Unit) { onLoggedOut() }
@@ -70,6 +75,7 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
     }
 
     LaunchedEffect(uid) {
+        container.onSignedIn(uid)
         val user = container.authRepository.currentUser ?: return@LaunchedEffect
         runCatching {
             container.userRepository.ensureProfile(
@@ -81,7 +87,14 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
     }
 
     val profileViewModel: ProfileViewModel = viewModel {
-        ProfileViewModel(uid, container.userRepository, container.authRepository, container.progressRepository, container.workoutRepository)
+        ProfileViewModel(
+            uid,
+            container.userRepository,
+            container.authRepository,
+            container.progressRepository,
+            container.workoutRepository,
+            container.exportRepository,
+        )
     }
     val profile by profileViewModel.profile.collectAsStateWithLifecycle()
     val startWorkoutViewModel: StartWorkoutViewModel = viewModel {
@@ -101,13 +114,31 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
     var showStartSheet by rememberSaveable { mutableStateOf(false) }
     var showLogOutDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Until Sprint 10 there is never a paired watch.
-    val watchConnected = false
+    val watchStatus by container.watchRepository.status.collectAsStateWithLifecycle()
+    val watchConnected = watchStatus.connected
+    val pendingTemplateId by container.pendingStartTemplateId.collectAsStateWithLifecycle()
 
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
     val goBack: () -> Unit = { navController.popBackStack() }
     val openStartSheet: () -> Unit = { showStartSheet = true }
     val openStrengthWorkout: () -> Unit = { navController.navigate(Routes.STRENGTH_WORKOUT) { launchSingleTop = true } }
+    val openOutdoorResume: () -> Unit = {
+        val type = when (container.outdoorSession.state.value?.type) {
+            WorkoutType.WALK -> OutdoorType.WALK
+            WorkoutType.CYCLE -> OutdoorType.CYCLE
+            else -> OutdoorType.RUN
+        }
+        navController.navigate(Routes.outdoorWorkout(type)) { launchSingleTop = true }
+    }
+
+    LaunchedEffect(pendingTemplateId, templates) {
+        val id = pendingTemplateId
+        if (id.isEmpty()) return@LaunchedEffect
+        val template = templates.firstOrNull { it.id == id }
+        container.pendingStartTemplateId.value = ""
+        startWorkoutViewModel.startStrength(profile, template)
+        openStrengthWorkout()
+    }
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 
@@ -151,7 +182,11 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                             container.userRepository,
                             container.workoutRepository,
                             container.goalRepository,
+                            container.reminderRepository,
+                            container.healthRepository,
+                            container.watchRepository,
                             container.workoutSession,
+                            container.outdoorSession,
                             container.goalCompletionTracker,
                         )
                     }
@@ -164,7 +199,9 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                         onGoalsClick = { navController.navigate(Routes.GOALS) },
                         onRemindersClick = { navController.navigate(Routes.REMINDERS) },
                         onStartWorkout = openStartSheet,
-                        onResumeWorkout = openStrengthWorkout,
+                        onResumeWorkout = {
+                            if (container.outdoorSession.isActive) openOutdoorResume() else openStrengthWorkout()
+                        },
                     )
                 }
                 composable(Routes.WORKOUTS) {
@@ -186,6 +223,7 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                             container.workoutRepository,
                             container.progressRepository,
                             container.goalRepository,
+                            container.healthRepository,
                         )
                     }
                     ProgressScreen(
@@ -202,6 +240,7 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                             container.workoutRepository,
                             container.progressRepository,
                             container.goalRepository,
+                            container.healthRepository,
                         )
                     }
                     RecordsScreen(viewModel = vm, onBack = goBack)
@@ -228,18 +267,22 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                     GoalsScreen(viewModel = vm, onBack = goBack)
                 }
                 composable(Routes.REMINDERS) {
-                    ComingSoonScreen(
-                        title = "Reminders", icon = Icons.Filled.Notifications, sprint = 7,
-                        description = "Scheduled workout reminders with Start and Snooze, plus step and inactivity alerts.",
-                        nav = TopBarNav.Back(goBack),
-                    )
+                    val vm: RemindersViewModel = viewModel {
+                        RemindersViewModel(
+                            uid,
+                            container.reminderRepository,
+                            container.templateRepository,
+                            container.reminderScheduler,
+                            context.applicationContext,
+                        )
+                    }
+                    RemindersScreen(viewModel = vm, onBack = goBack)
                 }
                 composable(Routes.SMARTWATCH) {
-                    ComingSoonScreen(
-                        title = "Smartwatch", icon = Icons.Filled.Watch, sprint = 10,
-                        description = "No watch connected. Pair a Wear OS watch to stream heart rate and control workouts.",
-                        nav = TopBarNav.Back(goBack),
-                    )
+                    val vm: SmartwatchViewModel = viewModel {
+                        SmartwatchViewModel(container.watchRepository)
+                    }
+                    SmartwatchScreen(viewModel = vm, onBack = goBack)
                 }
                 composable(Routes.HELP) {
                     HelpScreen(onBack = goBack)
@@ -306,11 +349,20 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
                     arguments = listOf(navArgument(Routes.OUTDOOR_TYPE_ARG) { type = NavType.StringType }),
                 ) { entry ->
                     val type = OutdoorType.valueOf(entry.arguments?.getString(Routes.OUTDOOR_TYPE_ARG) ?: OutdoorType.RUN.name)
-                    ComingSoonScreen(
-                        title = type.label, icon = Icons.AutoMirrored.Filled.DirectionsRun, sprint = 8,
-                        description = "GPS tracking with a live route map, distance, pace and splits.",
-                        nav = TopBarNav.Back(goBack),
-                    )
+                    val vm: OutdoorViewModel = viewModel(key = type.name) {
+                        OutdoorViewModel(
+                            appContext = context.applicationContext,
+                            uid = uid,
+                            type = type,
+                            session = container.outdoorSession,
+                            workoutRepository = container.workoutRepository,
+                            progressRepository = container.progressRepository,
+                            healthRepository = container.healthRepository,
+                            watchRepository = container.watchRepository,
+                            bodyWeightKg = profile?.weightKg,
+                        )
+                    }
+                    OutdoorWorkoutScreen(viewModel = vm, units = units, onDone = goBack)
                 }
             }
         }
@@ -320,7 +372,7 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
         StartWorkoutSheet(
             watchConnected = watchConnected,
             templates = templates,
-            workoutInProgress = activeWorkout != null,
+            workoutInProgress = activeWorkout != null || container.outdoorSession.isActive,
             onDismiss = { showStartSheet = false },
             onStrengthClick = {
                 showStartSheet = false
@@ -343,8 +395,7 @@ fun MainScreen(container: AppContainer, onLoggedOut: () -> Unit) {
         LogOutDialog(
             onConfirm = {
                 showLogOutDialog = false
-                container.workoutSession.discard()
-                container.workoutSession.clearLastSaved()
+                container.onSignedOut()
                 container.authRepository.signOut()
                 onLoggedOut()
             },

@@ -47,11 +47,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.height
 import com.unh.fitnesstracker.data.model.ExerciseEntry
 import com.unh.fitnesstracker.data.model.TrackedBy
 import com.unh.fitnesstracker.data.model.UnitSystem
+import com.unh.fitnesstracker.data.model.Units
 import com.unh.fitnesstracker.data.model.Workout
+import com.unh.fitnesstracker.data.model.WorkoutType
+import com.unh.fitnesstracker.data.session.GpsMath
 import com.unh.fitnesstracker.ui.components.HeartRateChart
+import com.unh.fitnesstracker.ui.outdoor.RouteMap
 import com.unh.fitnesstracker.ui.main.MainScreenScaffold
 import com.unh.fitnesstracker.ui.main.TopBarNav
 import kotlinx.coroutines.delay
@@ -192,11 +197,29 @@ fun WorkoutDetailScreen(
                 Text(WorkoutFormat.dateTime(workout.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item { DetailStats(workout, state.units) }
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Heart rate", style = MaterialTheme.typography.titleSmall)
-                        HeartRateChart(samples = emptyList())
+            if (workout.route.isNotEmpty()) {
+                item { RouteMap(workout.route, Modifier.fillMaxWidth().height(200.dp)) }
+            }
+            if (workout.splits.isNotEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Splits", style = MaterialTheme.typography.titleSmall)
+                            workout.splits.forEach { split ->
+                                Text("Km ${split.km} · ${WorkoutFormat.clock(split.sec)}")
+                            }
+                        }
+                    }
+                }
+            }
+            if (workout.avgHr != null) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Heart rate", style = MaterialTheme.typography.titleSmall)
+                            Text("Avg ${workout.avgHr} bpm")
+                            HeartRateChart(samples = emptyList())
+                        }
                     }
                 }
             }
@@ -240,10 +263,12 @@ fun WorkoutDetailScreen(
             }
             if (!editing) {
                 item {
-                    Button(
-                        onClick = { if (viewModel.repeat()) onRepeat() },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Repeat Workout") }
+                    if (workout.type == WorkoutType.STRENGTH) {
+                        Button(
+                            onClick = { if (viewModel.repeat()) onRepeat() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Repeat Workout") }
+                    }
                     OutlinedButton(
                         onClick = { showDelete = true },
                         modifier = Modifier
@@ -285,15 +310,28 @@ fun WorkoutDetailScreen(
 private fun DetailStats(workout: Workout, units: UnitSystem) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Stat(WorkoutFormat.clock(workout.durationSec), "Duration")
-                Stat(WorkoutFormat.volume(workout.totalVolumeKg, units), "Volume")
-                Stat(workout.avgHr?.toString() ?: "--", "Avg bpm")
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Stat(workout.totalSets.toString(), "Sets")
-                Stat(workout.calories.toString(), "kcal")
-                Stat(workout.exercises.size.toString(), "Exercises")
+            if (workout.type == WorkoutType.STRENGTH) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Stat(WorkoutFormat.clock(workout.durationSec), "Duration")
+                    Stat(WorkoutFormat.volume(workout.totalVolumeKg, units), "Volume")
+                    Stat(workout.avgHr?.toString() ?: "--", "Avg bpm")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Stat(workout.totalSets.toString(), "Sets")
+                    Stat(workout.calories.toString(), "kcal")
+                    Stat(workout.exercises.size.toString(), "Exercises")
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Stat(WorkoutFormat.clock(workout.durationSec), "Duration")
+                    Stat(Units.formatDistance(workout.distanceM, units), "Distance")
+                    Stat(GpsMath.formatPace(workout.avgPaceSecPerKm), "Pace")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Stat(workout.calories.toString(), "kcal")
+                    Stat(if (workout.steps > 0) workout.steps.toString() else "--", "Steps")
+                    Stat(workout.avgHr?.toString() ?: "--", "Avg bpm")
+                }
             }
         }
     }

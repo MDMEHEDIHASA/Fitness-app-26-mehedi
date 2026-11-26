@@ -72,6 +72,9 @@ object WorkoutFormat {
             append("${workout.totalSets} sets")
             append(" · ")
             append(volume(workout.totalVolumeKg, units))
+        } else if (workout.distanceM > 0) {
+            append(" · ")
+            append(Units.formatDistance(workout.distanceM, units))
         }
     }
 
@@ -79,11 +82,18 @@ object WorkoutFormat {
     fun shareText(workout: Workout, units: UnitSystem): String = buildString {
         val date = Instant.ofEpochMilli(workout.startedAt).atZone(ZoneId.systemDefault()).format(dateFormatter)
         appendLine("${workout.name} — $date")
-        appendLine(
-            "${clock(workout.durationSec)} · ${workout.totalSets} sets · " +
-                "${volume(workout.totalVolumeKg, units)} lifted · ${workout.calories} kcal",
-        )
-        workout.exercises.forEach { appendLine(exerciseLine(it, units)) }
+        if (workout.type == WorkoutType.STRENGTH) {
+            appendLine(
+                "${clock(workout.durationSec)} · ${workout.totalSets} sets · " +
+                    "${volume(workout.totalVolumeKg, units)} lifted · ${workout.calories} kcal",
+            )
+            workout.exercises.forEach { appendLine(exerciseLine(it, units)) }
+        } else {
+            appendLine(
+                "${clock(workout.durationSec)} · ${Units.formatDistance(workout.distanceM, units)} · ${workout.calories} kcal",
+            )
+            workout.splits.forEach { appendLine("Split ${it.km} km · ${clock(it.sec)}") }
+        }
         if (workout.notes.isNotEmpty()) appendLine("Notes: ${workout.notes}")
         append("Logged with Fitness Tracker")
     }

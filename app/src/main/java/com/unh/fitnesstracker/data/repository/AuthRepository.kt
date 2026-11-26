@@ -52,6 +52,11 @@ class AuthRepository(private val auth: FirebaseAuth) {
     }
 
     fun signOut() = auth.signOut()
+
+    suspend fun deleteAccount() {
+        val user = auth.currentUser ?: error("Not signed in")
+        user.delete().await()
+    }
 }
 
 /** Turns Firebase exceptions into the messages shown in the wireframes (S2). */

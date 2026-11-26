@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Fitness Tracker">
+  <trk>
+    <name>Sample 1 km walk</name>
+    <trkseg>
+      <trkpt lat="37.4220" lon="-122.0841"><ele>10</ele></trkpt>
+      <trkpt lat="37.4224" lon="-122.0835"><ele>10</ele></trkpt>
+      <trkpt lat="37.4228" lon="-122.0829"><ele>10</ele></trkpt>
+      <trkpt lat="37.4232" lon="-122.0823"><ele>10</ele></trkpt>
+      <trkpt lat="37.4236" lon="-122.0817"><ele>10</ele></trkpt>
+      <trkpt lat="37.4240" lon="-122.0811"><ele>10</ele></trkpt>
+      <trkpt lat="37.4244" lon="-122.0805"><ele>10</ele></trkpt>
+      <trkpt lat="37.4248" lon="-122.0799"><ele>10</ele></trkpt>
+      <trkpt lat="37.4252" lon="-122.0793"><ele>10</ele></trkpt>
+      <trkpt lat="37.4256" lon="-122.0787"><ele>10</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

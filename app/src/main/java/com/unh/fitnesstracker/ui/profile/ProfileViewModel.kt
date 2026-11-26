@@ -1,5 +1,7 @@
 package com.unh.fitnesstracker.ui.profile
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.unh.fitnesstracker.data.model.UnitSystem
 import com.unh.fitnesstracker.data.model.UserProfile
 import com.unh.fitnesstracker.data.repository.AuthRepository
+import com.unh.fitnesstracker.data.repository.ExportRepository
 import com.unh.fitnesstracker.data.repository.ProgressRepository
 import com.unh.fitnesstracker.data.repository.UserRepository
 import com.unh.fitnesstracker.data.repository.WorkoutRepository
@@ -39,6 +42,7 @@ class ProfileViewModel(
     private val authRepository: AuthRepository,
     private val progressRepository: ProgressRepository,
     workoutRepository: WorkoutRepository,
+    private val exportRepository: ExportRepository,
 ) : ViewModel() {
 
     private val refresh = MutableStateFlow(0)
@@ -56,6 +60,9 @@ class ProfileViewModel(
     private val _message = MutableStateFlow<String?>(null)
     /** One-time snackbar text. */
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _exportUri = MutableStateFlow<Uri?>(null)
+    val exportUri: StateFlow<Uri?> = _exportUri.asStateFlow()
 
     val stats: StateFlow<ProfileStats> = workoutRepository.observeAll(uid)
         .catch { e ->
@@ -104,6 +111,37 @@ class ProfileViewModel(
 
     fun onMessageShown() {
         _message.value = null
+    }
+
+    fun onExportShared() {
+        _exportUri.value = null
+    }
+
+    fun exportData(context: Context) {
+        viewModelScope.launch {
+            runCatching { exportRepository.exportJson(context.applicationContext, uid) }
+                .onSuccess {
+                    _exportUri.value = it
+                    _message.value = "Export ready"
+                }
+                .onFailure { e ->
+                    Log.w(TAG, "Export failed", e)
+                    _message.value = e.toFirestoreMessage()
+                }
+        }
+    }
+
+    fun deleteAllData(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                exportRepository.deleteAllUserData(uid)
+                authRepository.deleteAccount()
+            }.onSuccess { onDeleted() }
+                .onFailure { e ->
+                    Log.w(TAG, "Delete account failed", e)
+                    _message.value = e.localizedMessage ?: "Could not delete the account. Sign in again and retry."
+                }
+        }
     }
 
     private suspend fun ensureProfile() {

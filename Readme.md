@@ -37,13 +37,13 @@ The app is built in sprints. Each sprint has a card on the [sprint board](https:
 | 2 | [App shell: Home, navigation, profile](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/2) | S5–S7, S28, S29 | 🚧 ✅ Done · [docs]
 | 3 | [Strength workout logging](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/3) | S9–S12, S16 | 🔍 In review · docs
 | 4 | [Workout history & detail](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/4) | S17, S18, S30, S31 | 🔍 In review · [docs](docs/SPRINT-4.md) |
-| 5 | [Progress charts & personal records](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/5) | S19, S20 | Backlog |
-| 6 | [Goals](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/6) | S21, S22 | Backlog |
-| 7 | [Reminders & notifications](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/7) | S8, S23, S24 | Backlog |
-| 8 | [Outdoor GPS tracking](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/8) | S13–S16 | Backlog |
-| 9 | [Health sensors](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/9) | S5, S9, S14, S19 | Backlog |
-| 10 | [Wear OS smartwatch app](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/10) | S25–S27, S32, W1–W4 | Backlog |
-| 11 | [Polish, testing & submission](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/11) | All | Backlog |
+| 5 | [Progress charts & personal records](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/5) | S19, S20 | ✅ Done locally · [docs](docs/SPRINT-5.md)  |
+| 6 | [Goals](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/6) | S21, S22 | ✅ Done locally · [docs](docs/SPRINT-6.md)  |
+| 7 | [Reminders & notifications](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/7) | S8, S23, S24 | ✅ Done locally · [docs](docs/SPRINT-7.md)  |
+| 8 | [Outdoor GPS tracking](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/8) | S13–S16 | ✅ Done locally · [docs](docs/SPRINT-8.md)  |
+| 9 | [Health sensors](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/9) | S5, S9, S14, S19 | ✅ Done locally · [docs](docs/SPRINT-9.md)  |
+| 10 | [Wear OS smartwatch app](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/10) | S25–S27, S32, W1–W4 | ✅ Done locally · [docs](docs/SPRINT-10.md)  |
+| 11 | [Polish, testing & submission](https://github.com/MDMEHEDIHASA/Fitness-app-26/issues/11) | All | ✅ Done locally · [docs](docs/SPRINT-11.md)  |
 
 The full roadmap is in [`docs/SPRINT-PLAN.md`](docs/SPRINT-PLAN.md).
 
@@ -113,7 +113,11 @@ Press **Run ▶** in Android Studio, or build from the terminal:
 ./gradlew assembleDebug
 ```
 
-Later sprints add a Google Maps API key (Sprint 8), Health Connect (Sprint 9), and a Wear OS emulator (Sprint 10). Their setup steps will be added here.
+### 4. Optional extras (Sprints 8–10)
+
+- **Google Maps:** paste a Maps SDK for Android key into `google_maps_key` in `app/src/main/res/values/strings.xml`. Leave it empty to use the Canvas route map.
+- **Health Connect:** allow it on onboarding or Profile → Permissions. Android 14+ includes the Health Connect app.
+- **Wear OS:** pair a Wear OS emulator or watch. The phone Smartwatch screen talks over the Data Layer; a separate watch APK is optional.
 
 ---
 
@@ -124,17 +128,23 @@ app/src/main/java/com/unh/fitnesstracker/
 ├── FitnessApp.kt              Application class + AppContainer (shared repositories)
 ├── MainActivity.kt            Single activity hosting all Compose UI
 ├── data/
-│   ├── model/                 Firestore data classes (UserProfile, ...)
-│   └── repository/            The only code that talks to Firebase
-|    └── session/               ActiveWorkoutSession: the workout in progress
+│   ├── model/                 Firestore data classes (UserProfile, Workout, ...) + exercise library
+│   ├── repository/            The only code that talks to Firebase
+│   └── session/               ActiveWorkoutSession + OutdoorSession
 └── ui/
     ├── theme/                 Colors, typography, Material 3 theme
     ├── navigation/            Routes and NavHost
     ├── components/            Shared Compose widgets
     ├── auth/                  S1–S3 Log In / Sign Up (+ ViewModels)
     ├── onboarding/            S4 Health & Permissions
-    └── home/                  S5 Home
+    ├── main/                  App shell: drawer (S6), bottom tabs, MainScreen
+    ├── home/                  S5 Home dashboard
     ├── workout/               S7 sheet, S9–S12 active workout, S16 summary, S17 history, S18 detail
+    ├── outdoor/               S13–S16 GPS tracking
+    ├── reminders/             S23 / S24 reminders and smart alerts
+    ├── watch/                 S25–S27 smartwatch pairing
+    ├── progress/              S19 / S20 charts and personal records
+    ├── goals/                 S21 / S22 goals
     └── profile/               S28 Profile & Settings
 docs/
 ├── SPRINT-PLAN.md             Full roadmap and Firestore data model
