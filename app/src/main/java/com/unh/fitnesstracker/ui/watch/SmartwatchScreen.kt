@@ -2,16 +2,26 @@ package com.unh.fitnesstracker.ui.watch
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
@@ -21,8 +31,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,30 +107,46 @@ fun SmartwatchScreen(viewModel: SmartwatchViewModel, onBack: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Remote control", style = MaterialTheme.typography.titleMedium)
-                    Text("Start, pause, or stop a workout on a paired Wear OS watch. Heart rate streams to Home.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = viewModel::startOnWatch, enabled = status.connected) { Text("Start on watch") }
-                        OutlinedButton(onClick = viewModel::vibrate, enabled = status.connected) { Text("Buzz watch") }
+                    Text(
+                        "Start a workout or ping a paired Wear OS watch. Heart rate and steps stream to Home when the watch app is open.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = viewModel::startOnWatch,
+                            enabled = status.connected,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Start on watch") }
+                        OutlinedButton(
+                            onClick = viewModel::vibrate,
+                            enabled = status.connected,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Buzz watch") }
                     }
-                    OutlinedButton(onClick = viewModel::refresh) { Text("Refresh pairing") }
+                    FilledTonalButton(onClick = viewModel::refresh, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                        Text("Refresh pairing")
+                    }
                 }
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Pair a Wear OS watch", style = MaterialTheme.typography.titleMedium)
-                    Text("1. Put the watch on the same Google account as this phone.")
-                    Text("2. Open Wear OS settings and confirm the watch is connected.")
-                    Text("3. Install Fitness Tracker on the watch (Play Store on the watch, or sideload the wear APK).")
-                    Text("4. Open the watch app once so it advertises the fitness_tracker_watch capability.")
+                    Text("1. Wear the watch and keep Bluetooth on. Use the same Google account as this phone.")
+                    Text("2. Confirm the watch is connected in Bluetooth or Wear OS settings — any connected Wear OS device is enough.")
+                    Text("3. Optional: install Fitness Tracker on the watch for live heart rate and steps.")
+                    Text("4. Open the watch app once, then tap Refresh pairing on this screen.")
                     OutlinedButton(
                         onClick = {
                             scope.launch { }
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://wearos.google.com/")),
-                            )
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }.onFailure {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wearos.google.com/")))
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Open Wear OS help") }
+                    ) { Text("Open Bluetooth settings") }
                 }
             }
         }
@@ -128,16 +156,59 @@ fun SmartwatchScreen(viewModel: SmartwatchViewModel, onBack: () -> Unit) {
 @Composable
 private fun StatusCard(status: WatchStatus) {
     val formatter = DateTimeFormatter.ofPattern("h:mm a")
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (status.connected) "Watch connected" else "No watch connected", style = MaterialTheme.typography.titleLarge)
-            if (status.nodeName.isNotBlank()) Text(status.nodeName)
-            Text("Heart rate: ${status.heartRateBpm?.let { "$it bpm" } ?: "--"}")
-            Text("Battery: ${status.batteryPct?.let { "$it%" } ?: "--"}")
+    val connectedColor = if (status.connected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = connectedColor),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(
+                    Icons.Filled.Watch,
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column {
+                    Text(
+                        if (status.connected) "Watch connected" else "No watch connected",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        status.nodeName.ifBlank { if (status.connected) "Wear OS device" else "Pair a watch to see live stats" },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Metric(Icons.Filled.Favorite, status.heartRateBpm?.let { "$it bpm" } ?: "--", "Heart rate")
+                Metric(Icons.AutoMirrored.Outlined.DirectionsWalk, status.steps?.toString() ?: "--", "Steps")
+                Metric(null, status.batteryPct?.let { "$it%" } ?: "--", "Battery")
+            }
             if (status.lastSyncAt > 0) {
                 val time = Instant.ofEpochMilli(status.lastSyncAt).atZone(ZoneId.systemDefault()).format(formatter)
-                Text("Last sync $time", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Last sync $time", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+private fun Metric(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    value: String,
+    label: String,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        }
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

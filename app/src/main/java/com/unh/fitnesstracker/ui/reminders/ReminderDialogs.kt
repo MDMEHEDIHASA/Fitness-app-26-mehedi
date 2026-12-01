@@ -2,9 +2,9 @@ package com.unh.fitnesstracker.ui.reminders
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,7 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,10 +54,10 @@ fun ReminderEditorDialog(
         title = { Text(if (initial == null) "New reminder" else "Edit reminder") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TimePicker(state = time, modifier = Modifier.fillMaxWidth().height(400.dp))
+                TimeInput(state = time)
                 OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true)
                 Text("Repeat")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     (1..7).forEach { day ->
                         FilterChip(
                             selected = day in days,
@@ -69,26 +69,29 @@ fun ReminderEditorDialog(
                     }
                 }
                 Text("Template")
-                FilterChip(
-                    selected = templateId.isEmpty(),
-                    onClick = { templateId = "" },
-                    label = { Text("None") },
-                )
-                templates.forEach { template ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(
-                        selected = templateId == template.id,
-                        onClick = {
-                            templateId = template.id
-                            if (label == "Workout") label = template.name
-                        },
-                        label = { Text(template.name) },
+                        selected = templateId.isEmpty(),
+                        onClick = { templateId = "" },
+                        label = { Text("None") },
                     )
+                    templates.forEach { template ->
+                        FilterChip(
+                            selected = templateId == template.id,
+                            onClick = {
+                                templateId = template.id
+                                if (label == "Workout") label = template.name
+                            },
+                            label = { Text(template.name) },
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = minutesBefore,
                     onValueChange = { minutesBefore = it.filter(Char::isDigit).take(3) },
                     label = { Text("Notify minutes before") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Also vibrate my watch", modifier = Modifier.weight(1f).padding(end = 8.dp))

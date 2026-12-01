@@ -197,8 +197,18 @@ fun WorkoutDetailScreen(
                 Text(WorkoutFormat.dateTime(workout.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item { DetailStats(workout, state.units) }
-            if (workout.route.isNotEmpty()) {
-                item { RouteMap(workout.route, Modifier.fillMaxWidth().height(200.dp)) }
+            if (workout.type != WorkoutType.STRENGTH) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(220.dp)) {
+                        RouteMap(
+                            workout.route,
+                            Modifier.fillMaxSize(),
+                            lastLat = workout.route.lastOrNull()?.lat,
+                            lastLng = workout.route.lastOrNull()?.lng,
+                            followCamera = false,
+                        )
+                    }
+                }
             }
             if (workout.splits.isNotEmpty()) {
                 item {

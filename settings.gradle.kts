@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FitnessApp26"
+rootProject.name = "FitnessTracker"
 include(":app")
- 
+include(":wear")

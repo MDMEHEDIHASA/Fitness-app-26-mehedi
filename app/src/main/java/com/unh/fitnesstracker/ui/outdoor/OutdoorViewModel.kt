@@ -14,12 +14,14 @@ import com.unh.fitnesstracker.data.repository.WorkoutRepository
 import com.unh.fitnesstracker.data.session.OutdoorSession
 import com.unh.fitnesstracker.data.session.OutdoorState
 import com.unh.fitnesstracker.ui.navigation.OutdoorType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class OutdoorViewModel(
     private val appContext: Context,
@@ -42,12 +44,19 @@ class OutdoorViewModel(
     private val _phase = MutableStateFlow(OutdoorPhase.COUNTDOWN)
     val phase: StateFlow<OutdoorPhase> = _phase.asStateFlow()
 
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
+    private val _saveError = MutableStateFlow<String?>(null)
+    val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
     private var records: List<PersonalRecord> = emptyList()
     var lastRecords: List<PersonalRecord> = emptyList()
         private set
 
     init {
         if (!session.isActive) session.prepare(type, bodyWeightKg)
+        startService()
         viewModelScope.launch {
             progressRepository.observeRecords(uid).catch { emit(emptyList()) }.collect { records = it }
         }
@@ -99,17 +108,37 @@ class OutdoorViewModel(
         _phase.value = OutdoorPhase.TRACKING
     }
 
-    fun finish(rating: Int?, notes: String): Boolean {
-        val workout = session.buildWorkout(rating, notes) ?: return false
-        if (workout.durationSec < 10 && workout.distanceM < 20) return false
-        val saved = workoutRepository.save(uid, workout)
-        val broken = PersonalRecordDetector.detect(saved, records)
-        broken.forEach { progressRepository.saveRecord(uid, it) }
-        lastRecords = broken
-        session.complete(saved)
+    fun finish(rating: Int?, notes: String) {
+        if (_saving.value) return
+        val workout = session.buildWorkout(rating, notes)
+        if (workout == null) {
+            _saveError.value = "Nothing to save yet"
+            return
+        }
+        _saving.value = true
+        _saveError.value = null
+        session.pause()
         stopService()
-        _phase.value = OutdoorPhase.SUMMARY
-        return true
+        viewModelScope.launch {
+            runCatching {
+                val compact = downsampleRoute(workout)
+                val saved = withContext(Dispatchers.IO) {
+                    val stored = workoutRepository.save(uid, compact)
+                    val broken = PersonalRecordDetector.detect(stored, records)
+                    broken.forEach { progressRepository.saveRecord(uid, it) }
+                    lastRecords = broken
+                    stored
+                }
+                session.complete(saved)
+                _phase.value = OutdoorPhase.SUMMARY
+            }.onFailure {
+                _saveError.value = "Couldn't save. Check your connection and try again."
+                _phase.value = OutdoorPhase.FINISH
+                startService()
+                session.resume()
+            }
+            _saving.value = false
+        }
     }
 
     fun discard() {
@@ -121,8 +150,14 @@ class OutdoorViewModel(
         session.clearLastSaved()
     }
 
+    fun ensureLocationTracking() {
+        if (_phase.value == OutdoorPhase.COUNTDOWN || _phase.value == OutdoorPhase.TRACKING) startService()
+    }
+
     private fun startService() {
-        appContext.startForegroundService(Intent(appContext, LocationTrackingService::class.java))
+        runCatching {
+            appContext.startForegroundService(Intent(appContext, LocationTrackingService::class.java))
+        }
     }
 
     private fun stopService() {
@@ -131,3 +166,12 @@ class OutdoorViewModel(
 }
 
 enum class OutdoorPhase { COUNTDOWN, TRACKING, FINISH, SUMMARY }
+
+/** Firestore documents cap at 1 MB; GPS can log thousands of points on the main thread. */
+private fun downsampleRoute(workout: Workout, maxPoints: Int = 400): Workout {
+    val route = workout.route
+    if (route.size <= maxPoints) return workout
+    val step = (route.size - 1).toDouble() / (maxPoints - 1)
+    val kept = List(maxPoints) { i -> route[(i * step).toInt().coerceIn(0, route.lastIndex)] }
+    return workout.copy(route = kept.distinctBy { it.lat to it.lng }.ifEmpty { kept })
+}

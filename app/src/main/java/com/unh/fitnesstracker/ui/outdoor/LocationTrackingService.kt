@@ -1,5 +1,6 @@
 package com.unh.fitnesstracker.ui.outdoor
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -10,18 +11,23 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.unh.fitnesstracker.FitnessApp
-import com.unh.fitnesstracker.ui.notify.AppNotifier
 import com.unh.fitnesstracker.ui.workout.WorkoutFormat
 
 class LocationTrackingService : Service() {
 
     private val client by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private var lastNotifyElapsed = 0L
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val app = application as? FitnessApp ?: return
-            result.lastLocation?.let { app.container.outdoorSession.onLocation(it) }
-            val state = app.container.outdoorSession.state.value
+            val session = app.container.outdoorSession
+            result.locations.forEach { session.onLocation(it) }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastNotifyElapsed < 4_000L) return
+            lastNotifyElapsed = now
+            val state = session.state.value
             if (state != null) {
                 val notification = app.container.appNotifier.outdoorOngoing(
                     state.name,
@@ -32,23 +38,27 @@ class LocationTrackingService : Service() {
         }
     }
 
+    @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as FitnessApp
-        val state = app.container.outdoorSession.state.value
+        val session = app.container.outdoorSession
+        val state = session.state.value
         val notification = app.container.appNotifier.outdoorOngoing(
             state?.name ?: "Outdoor workout",
             "Tracking GPS",
         )
         startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2_000L)
-            .setMinUpdateIntervalMillis(1_000L)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
+            .setMinUpdateIntervalMillis(500L)
             .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(false)
             .build()
         runCatching {
             client.lastLocation.addOnSuccessListener { location ->
-                location?.let { app.container.outdoorSession.onLocation(it) }
+                location?.let(session::onLocation)
             }
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token)
+                .addOnSuccessListener { location -> location?.let(session::onLocation) }
             client.requestLocationUpdates(request, callback, Looper.getMainLooper())
         }
         return START_STICKY

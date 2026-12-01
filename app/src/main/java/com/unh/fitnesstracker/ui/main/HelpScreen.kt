@@ -32,7 +32,7 @@ fun HelpScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text("How do I start a workout?", style = MaterialTheme.typography.titleMedium)
-            Text("Tap the + button on Home or Workouts and pick a workout type.")
+            Text("Tap Start on Home or Workouts and pick a workout type.")
             Text("Where is my data stored?", style = MaterialTheme.typography.titleMedium)
             Text("In your Firebase account, so it syncs to any phone you log in on.")
             Text("Can I use the app without a watch?", style = MaterialTheme.typography.titleMedium)

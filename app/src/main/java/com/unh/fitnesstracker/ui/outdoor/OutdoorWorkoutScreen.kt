@@ -15,20 +15,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,16 +68,36 @@ fun OutdoorWorkoutScreen(
     val phase by viewModel.phase.collectAsStateWithLifecycle()
     val countdown by viewModel.countdown.collectAsStateWithLifecycle()
     val saved by viewModel.lastSaved.collectAsStateWithLifecycle()
+    val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val saveError by viewModel.saveError.collectAsStateWithLifecycle()
     var showDiscard by rememberSaveable { mutableStateOf(false) }
+    var hasLocation by rememberSaveable {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
+    ) { result ->
+        hasLocation = result.values.any { it } ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasLocation) viewModel.ensureLocationTracking()
+    }
 
     LaunchedEffect(Unit) {
         val needed = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (needed.any { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }) {
             permissionLauncher.launch(needed)
+        } else {
+            viewModel.ensureLocationTracking()
+        }
+    }
+
+    LaunchedEffect(hasLocation, phase) {
+        if (hasLocation && (phase == OutdoorPhase.COUNTDOWN || phase == OutdoorPhase.TRACKING)) {
+            viewModel.ensureLocationTracking()
         }
     }
 
@@ -112,7 +134,7 @@ fun OutdoorWorkoutScreen(
         nav = TopBarNav.Close({ showDiscard = true }),
         actions = {
             if (current != null) {
-                IconButton(onClick = viewModel::toggleLock, enabled = !current.locked || true) {
+                IconButton(onClick = viewModel::toggleLock) {
                     Icon(
                         if (current.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
                         contentDescription = if (current.locked) "Unlock" else "Lock screen",
@@ -131,6 +153,7 @@ fun OutdoorWorkoutScreen(
                 units = units,
                 locked = current.locked,
                 padding = padding,
+                myLocationEnabled = hasLocation,
                 onPause = viewModel::pauseOrResume,
                 onFinish = viewModel::requestFinish,
             )
@@ -141,10 +164,10 @@ fun OutdoorWorkoutScreen(
         FinishOutdoorDialog(
             state = current,
             units = units,
+            saving = saving,
+            error = saveError,
             onKeepGoing = viewModel::cancelFinish,
-            onFinish = { rating, notes ->
-                if (!viewModel.finish(rating, notes)) viewModel.cancelFinish()
-            },
+            onFinish = viewModel::finish,
         )
     }
 
@@ -178,44 +201,73 @@ private fun TrackingPane(
     units: UnitSystem,
     locked: Boolean,
     padding: PaddingValues,
+    myLocationEnabled: Boolean,
     onPause: () -> Unit,
     onFinish: () -> Unit,
 ) {
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
-            .padding(padding)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(padding),
     ) {
-        RouteMap(state.route, Modifier.fillMaxWidth().height(220.dp).weight(1f, fill = false))
-        if (!state.gpsReady) {
-            Text("Waiting for GPS lock… accuracy ${state.lastAccuracyM.toInt()} m", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat(Units.formatDistance(state.distanceM, units), "Distance")
-            Stat(WorkoutFormat.clock(state.elapsedSec), "Time")
-            Stat(GpsMath.formatPace(state.paceSecPerKm), "Pace / km")
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat("%.1f".format(state.speedKmh), "km/h")
-            Stat(state.calories.toString(), "kcal")
-            Stat(if (state.splits.isEmpty()) "--" else "${state.splits.size}", "Splits")
-        }
-        if (state.splits.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    state.splits.takeLast(4).forEach { split ->
-                        Text("Km ${split.km} · ${WorkoutFormat.clock(split.sec)}")
+        RouteMap(
+            route = state.route,
+            lastLat = state.lastLat,
+            lastLng = state.lastLng,
+            myLocationEnabled = myLocationEnabled,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.lastLat == null || !state.gpsReady) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))) {
+                    Text(
+                        if (state.lastLat == null) {
+                            "Waiting for GPS… set a location in emulator Extended Controls → Location"
+                        } else {
+                            "Waiting for GPS lock… accuracy ${state.lastAccuracyM.toInt()} m"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Stat(Units.formatDistance(state.distanceM, units), "Distance")
+                        Stat(WorkoutFormat.clock(state.elapsedSec), "Time")
+                        Stat(GpsMath.formatPace(state.paceSecPerKm), "Pace / km")
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Stat("%.1f".format(state.speedKmh), "km/h")
+                        Stat(state.calories.toString(), "kcal")
+                        Stat(if (state.splits.isEmpty()) "--" else "${state.splits.size}", "Splits")
                     }
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onPause, enabled = !locked, modifier = Modifier.weight(1f)) {
-                Text(if (state.paused) "Resume" else "Pause")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(onClick = onPause, enabled = !locked, modifier = Modifier.weight(1f)) {
+                    Icon(if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null)
+                    Text(
+                        if (state.paused) "Resume" else "Pause",
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                Button(onClick = onFinish, enabled = !locked, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Flag, contentDescription = null)
+                    Text("Finish", modifier = Modifier.padding(start = 8.dp))
+                }
             }
-            Button(onClick = onFinish, enabled = !locked, modifier = Modifier.weight(1f)) { Text("Finish") }
         }
     }
 }
@@ -224,13 +276,15 @@ private fun TrackingPane(
 private fun FinishOutdoorDialog(
     state: OutdoorState,
     units: UnitSystem,
+    saving: Boolean,
+    error: String?,
     onKeepGoing: () -> Unit,
     onFinish: (Int?, String) -> Unit,
 ) {
     var rating by rememberSaveable { mutableStateOf<Int?>(null) }
     var notes by rememberSaveable { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = onKeepGoing,
+        onDismissRequest = { if (!saving) onKeepGoing() },
         title = { Text("Finish workout?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,6 +300,7 @@ private fun FinishOutdoorDialog(
                             selected = rating == value,
                             onClick = { rating = if (rating == value) null else value },
                             label = { Text(value.toString()) },
+                            enabled = !saving,
                         )
                     }
                 }
@@ -254,11 +309,21 @@ private fun FinishOutdoorDialog(
                     onValueChange = { notes = it.take(500) },
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !saving,
                 )
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onFinish(rating, notes) }) { Text("Finish & Save") } },
-        dismissButton = { TextButton(onClick = onKeepGoing) { Text("Keep going") } },
+        confirmButton = {
+            TextButton(onClick = { onFinish(rating, notes) }, enabled = !saving) {
+                Text(if (saving) "Saving…" else "Finish & Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepGoing, enabled = !saving) { Text("Keep going") }
+        },
     )
 }
 
@@ -281,41 +346,44 @@ private fun OutdoorSummary(
             }) { Icon(Icons.Filled.Share, contentDescription = "Share") }
         },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Text(workout.name, style = MaterialTheme.typography.headlineSmall)
-                Text(WorkoutFormat.dateTime(workout.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Stat(WorkoutFormat.clock(workout.durationSec), "Time")
-                        Stat(Units.formatDistance(workout.distanceM, units), "Distance")
-                        Stat(GpsMath.formatPace(workout.avgPaceSecPerKm), "Pace")
-                    }
+            Text(workout.name, style = MaterialTheme.typography.headlineSmall)
+            Text(WorkoutFormat.dateTime(workout.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Stat(WorkoutFormat.clock(workout.durationSec), "Time")
+                    Stat(Units.formatDistance(workout.distanceM, units), "Distance")
+                    Stat(GpsMath.formatPace(workout.avgPaceSecPerKm), "Pace")
                 }
             }
-            item { RouteMap(workout.route, Modifier.fillMaxWidth().height(200.dp)) }
+            RouteMap(
+                workout.route,
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = true)
+                    .height(280.dp),
+                lastLat = workout.route.lastOrNull()?.lat,
+                lastLng = workout.route.lastOrNull()?.lng,
+                followCamera = false,
+            )
             if (records.isNotEmpty()) {
-                item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("New records", style = MaterialTheme.typography.titleMedium)
-                            records.forEach { Text(it) }
-                        }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("New records", style = MaterialTheme.typography.titleMedium)
+                        records.forEach { Text(it) }
                     }
                 }
             }
-            items(workout.splits) { split ->
+            workout.splits.take(8).forEach { split ->
                 Text("Split ${split.km} km · ${WorkoutFormat.clock(split.sec)}")
             }
-            item {
-                Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
-            }
+            Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         }
     }
 }

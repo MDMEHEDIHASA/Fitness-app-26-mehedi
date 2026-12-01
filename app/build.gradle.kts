@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services)
+}
+
+val mapsApiKeyOverride = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { props.load(it) }
+    props.getProperty("MAPS_API_KEY")?.trim().orEmpty()
 }
 
 android {
@@ -18,6 +27,10 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKeyOverride
+        val escapedKey = mapsApiKeyOverride.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "MAPS_API_KEY", "\"$escapedKey\"")
     }
 
     buildTypes {
@@ -33,6 +46,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -69,6 +83,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.play.services.location)
     implementation(libs.maps.compose)
+    implementation(libs.osmdroid.android)
     implementation(libs.androidx.health.connect)
     implementation(libs.play.services.wearable)
     implementation(libs.androidx.core.splashscreen)

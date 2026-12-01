@@ -134,7 +134,7 @@ class HomeViewModel(
                 firstName = profile?.firstName.orEmpty(),
                 dateText = today.format(dateFormatter),
                 watchConnected = watch.connected,
-                steps = health.steps,
+                steps = health.steps ?: watch.steps,
                 stepGoal = stepGoal ?: HomeUiState.DEFAULT_STEP_GOAL,
                 heartRateBpm = heartRate,
                 activeMinutes = todays.sumOf(Workout::durationMinutes),

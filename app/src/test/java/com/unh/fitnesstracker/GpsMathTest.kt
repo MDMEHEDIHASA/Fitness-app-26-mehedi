@@ -17,7 +17,8 @@ class GpsMathTest {
 
     @Test
     fun ignoresTinyAndHugeJumps() {
-        assertFalse(GpsMath.shouldAccumulate(0.2))
+        assertFalse(GpsMath.shouldAccumulate(0.05))
+        assertTrue(GpsMath.shouldAccumulate(0.2))
         assertFalse(GpsMath.shouldAccumulate(120.0))
         assertTrue(GpsMath.shouldAccumulate(8.0))
     }
@@ -31,6 +32,13 @@ class GpsMathTest {
                 listOf(pin, pin.copy(lat = 43.14, lng = -70.91)),
             ),
         )
+    }
+
+    @Test
+    fun rejectsNullIslandAndMissingFixes() {
+        assertFalse(GpsMath.isValidLatLng(null, null))
+        assertFalse(GpsMath.isValidLatLng(0.0, 0.0))
+        assertTrue(GpsMath.isValidLatLng(43.13, -70.92))
     }
 
     @Test

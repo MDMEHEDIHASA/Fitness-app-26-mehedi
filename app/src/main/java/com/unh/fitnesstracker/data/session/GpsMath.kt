@@ -5,7 +5,18 @@ object GpsMath {
     /** Emulators often report accuracy 0. Accept that, reject only huge uncertainty. */
     fun isAccurateEnough(accuracyM: Float): Boolean = accuracyM in 0f..100f
 
-    fun shouldAccumulate(deltaM: Double): Boolean = deltaM in 0.5..80.0
+    /**
+     * Distance is measured from the last *accumulated* point (see OutdoorSession).
+     * Walking and jogging steps are often 0.2–1.5 m between GPS samples.
+     */
+    fun shouldAccumulate(deltaM: Double): Boolean = deltaM in 0.15..80.0
+
+    /** Reject missing/null-island coordinates so the camera never jumps to 0,0 ocean. */
+    fun isValidLatLng(lat: Double?, lng: Double?): Boolean {
+        if (lat == null || lng == null) return false
+        if (lat == 0.0 && lng == 0.0) return false
+        return lat in -90.0..90.0 && lng in -180.0..180.0
+    }
 
     fun hasDrawnRoute(route: List<com.unh.fitnesstracker.data.model.RoutePoint>): Boolean {
         if (route.size < 2) return false

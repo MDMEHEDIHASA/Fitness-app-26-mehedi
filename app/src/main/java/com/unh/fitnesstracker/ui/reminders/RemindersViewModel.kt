@@ -3,6 +3,7 @@ package com.unh.fitnesstracker.ui.reminders
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -17,12 +18,11 @@ import com.unh.fitnesstracker.ui.notify.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 
 data class RemindersUiState(
     val reminders: List<Reminder> = emptyList(),
@@ -89,22 +89,44 @@ class RemindersViewModel(
         if (Build.VERSION.SDK_INT >= 31) {
             runCatching {
                 app.startActivity(
-                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .setData(Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
         }
     }
 
-    fun testInTwoMinutes() = viewModelScope.launch {
-        val now = java.time.LocalDateTime.now().plusMinutes(2)
-        save(
-            Reminder(
-                label = "Test reminder",
-                hour = now.hour,
-                minute = now.minute,
-                days = listOf(now.dayOfWeek.value),
-                notifyMinutesBefore = 0,
-            ),
+    fun openNotificationSettings() {
+        runCatching {
+            app.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    /** Immediate notification from the in-memory reminder — does not wait on Firestore. */
+    fun testNow() {
+        scheduler.notifyNow(testReminder("test-now", "Test reminder"))
+    }
+
+    /** Schedules a 1-minute alarm from the in-memory reminder — does not wait on Firestore. */
+    fun testInOneMinute() {
+        scheduler.scheduleIn(testReminder("test-1min", "Test in 1 minute"), 60_000L)
+    }
+
+    private fun testReminder(id: String, label: String): Reminder {
+        val now = LocalDateTime.now()
+        return Reminder(
+            id = id,
+            label = label,
+            hour = now.hour,
+            minute = now.minute,
+            days = listOf(now.dayOfWeek.value),
+            notifyMinutesBefore = 0,
+            enabled = true,
         )
     }
 

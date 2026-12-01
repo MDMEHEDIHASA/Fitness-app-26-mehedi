@@ -24,17 +24,24 @@ data class OutdoorState(
     val locked: Boolean = false,
     val gpsReady: Boolean = false,
     val lastAccuracyM: Float = 0f,
+    val lastLat: Double? = null,
+    val lastLng: Double? = null,
     val distanceM: Double = 0.0,
     val route: List<RoutePoint> = emptyList(),
     val splits: List<Split> = emptyList(),
     val steps: Int = 0,
     val avgHr: Int? = null,
     val bodyWeightKg: Double = Calories.DEFAULT_BODY_WEIGHT_KG,
+    val lastSpeedMps: Float = 0f,
 ) {
     val paceSecPerKm: Double
         get() = if (distanceM >= 10) elapsedSec / (distanceM / 1000.0) else 0.0
     val speedKmh: Double
-        get() = if (elapsedSec > 0) (distanceM / 1000.0) / (elapsedSec / 3600.0) else 0.0
+        get() = when {
+            distanceM >= 5 && elapsedSec > 0 -> (distanceM / 1000.0) / (elapsedSec / 3600.0)
+            distanceM >= 5 && lastSpeedMps > 0.3f -> lastSpeedMps * 3.6
+            else -> 0.0
+        }
     val calories: Int
         get() = Calories.estimate(Calories.metFor(type), bodyWeightKg, elapsedSec)
 }
@@ -50,7 +57,9 @@ class OutdoorSession(private val scope: CoroutineScope) {
     private var accumulatedMs = 0L
     private var runningSinceMs: Long? = null
     private var ticker: Job? = null
-    private var lastLocation: Location? = null
+    /** Last point that counted toward distance — tiny walking steps accumulate against this. */
+    private var lastDistanceLocation: Location? = null
+    private var recording = false
     private var nextSplitKm = 1
     private var stepBaseline: Int? = null
 
@@ -62,6 +71,8 @@ class OutdoorSession(private val scope: CoroutineScope) {
             OutdoorType.WALK -> WorkoutType.WALK
             OutdoorType.CYCLE -> WorkoutType.CYCLE
         }
+        recording = false
+        lastDistanceLocation = null
         val prepared = OutdoorState(
             type = workoutType,
             name = type.label,
@@ -77,9 +88,19 @@ class OutdoorSession(private val scope: CoroutineScope) {
         accumulatedMs = 0
         runningSinceMs = System.currentTimeMillis()
         nextSplitKm = 1
-        lastLocation = null
         stepBaseline = null
-        _state.value = current.copy(startedAt = System.currentTimeMillis(), paused = false)
+        recording = true
+        var route = current.route
+        if (route.isEmpty() && GpsMath.isValidLatLng(current.lastLat, current.lastLng)) {
+            route = listOf(
+                RoutePoint(current.lastLat!!, current.lastLng!!, System.currentTimeMillis(), current.lastAccuracyM),
+            )
+        }
+        _state.value = current.copy(
+            startedAt = System.currentTimeMillis(),
+            paused = false,
+            route = route,
+        )
         startTicker()
     }
 
@@ -109,27 +130,43 @@ class OutdoorSession(private val scope: CoroutineScope) {
         var distance = current.distanceM
         var route = current.route
         var splits = current.splits
-        if (!current.paused && ready) {
-            lastLocation?.let { previous ->
+        val point = RoutePoint(location.latitude, location.longitude, location.time, accuracy)
+        if (ready && lastDistanceLocation == null) lastDistanceLocation = location
+        if (route.isEmpty() && GpsMath.isValidLatLng(location.latitude, location.longitude)) {
+            route = listOf(point)
+        }
+        if (ready && recording && !current.paused) {
+            lastDistanceLocation?.let { previous ->
                 val delta = previous.distanceTo(location).toDouble()
-                if (GpsMath.shouldAccumulate(delta)) distance += delta
+                when {
+                    GpsMath.shouldAccumulate(delta) -> {
+                        distance += delta
+                        lastDistanceLocation = location
+                    }
+                    delta > 80.0 -> lastDistanceLocation = location
+                }
             }
-            lastLocation = location
-            route = route + RoutePoint(location.latitude, location.longitude, location.time, accuracy)
+            val last = route.lastOrNull()
+            val moved = last == null || last.lat != location.latitude || last.lng != location.longitude
+            if (moved) {
+                route = if (route.size < 2_000) route + point else route.drop(route.size / 10) + point
+            }
             val km = (distance / 1000.0).toInt()
             if (km >= nextSplitKm) {
                 splits = splits + Split(nextSplitKm, current.elapsedSec)
                 nextSplitKm = km + 1
             }
-        } else if (ready) {
-            lastLocation = location
         }
+        val speed = if (location.hasSpeed()) location.speed else current.lastSpeedMps
         _state.value = current.copy(
             gpsReady = ready || current.gpsReady,
             lastAccuracyM = accuracy,
+            lastLat = location.latitude,
+            lastLng = location.longitude,
             distanceM = distance,
             route = route,
             splits = splits,
+            lastSpeedMps = speed,
         )
     }
 
@@ -176,14 +213,16 @@ class OutdoorSession(private val scope: CoroutineScope) {
         ticker?.cancel()
         _lastSaved.value = saved
         _state.value = null
-        lastLocation = null
+        lastDistanceLocation = null
+        recording = false
         stepBaseline = null
     }
 
     fun discard() {
         ticker?.cancel()
         _state.value = null
-        lastLocation = null
+        lastDistanceLocation = null
+        recording = false
         stepBaseline = null
     }
 

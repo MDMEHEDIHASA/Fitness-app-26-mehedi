@@ -89,6 +89,11 @@ fun LoginScreen(
                 modifier = Modifier.size(64.dp),
             )
             Text("Fitness Tracker", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Train. Track. Improve.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(8.dp))
 
             state.bannerError?.let { ErrorBanner(it) }
